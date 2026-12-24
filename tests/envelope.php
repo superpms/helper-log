@@ -59,7 +59,12 @@ $fields = [
 $event = $session->event('verified', $fields);
 $worker = $session->worker('generate', $fields);
 assert($event['payload'] === $fields && $worker['payload'] === $fields);
-foreach ([$out, $in, $event, $worker] as $record) {
+$process = $session->process('error', $fields, 25, '进程异常', 'error', 1700000000000);
+assert($process['type'] === 'process' && $process['key'] === 'error');
+assert($process['duration'] === 25 && $process['time'] === 1700000000000);
+assert($process['level'] === 'error' && $process['message'] === '进程异常');
+assert($process['payload'] === $fields);
+foreach ([$out, $in, $event, $worker, $process] as $record) {
     assert($record['trace_id'] === $session->traceId);
     assert(!array_key_exists('log_id', $record) && !array_key_exists('parent_id', $record));
 }

@@ -41,6 +41,18 @@ $log->submit($remote->httpServer(
 
 同一会话的各条日志平级。time 及 duration 使用毫秒。未传 time 时使用构建时间，记录执行起点时请传入起始时间。外部回调原文作为 request.body 字符串传入，解密结果通过同会话的 event 提交。请求连接失败时 httpClient 的 response 传 null，并提供 error。
 
+## 进程日志
+
+进程启动时由宿主生成一次雪花字符串 process_id。生命周期记录使用该标识作为 trace_id，任务执行中的进程输出沿用任务会话，并在 payload 中携带 process_id。
+
+```php
+$process = $log->session('server', 'notify-send-queue-worker', $processId);
+$log->submit($process->process('started', ['process_id' => $processId, 'pid' => getmypid()]));
+$log->submit($task->process('output', ['process_id' => $processId, 'text' => $line]));
+```
+
+process 的参数顺序与 worker 相同，数据内容由调用方定义。
+
 ## 内容处理
 
 构建器对日志副本递归处理媒体 Data URI、b64_json、b64、image_base64、audio_base64、video_base64、带媒体 MIME 的 data 和文件载体 files[].content。替换内容为 _omitted 与编码长度 length。原始 JSON body 仅在命中清理规则时重新编码。普通 URL、签名、回调密文按原值保留。

@@ -32,6 +32,12 @@ final readonly class Session
         return $this->record('worker', $key, $data, $message, $level, $duration, $time);
     }
 
+    /** 构建进程生命周期、终端输出及异常记录。 */
+    public function process(string $key, array $data, int $duration = 0, string $message = '', string $level = 'info', ?int $time = null): array
+    {
+        return $this->record('process', $key, $data, $message, $level, $duration, $time);
+    }
+
     /** 构建主动请求，连接失败时 response 可传 null。 */
     public function httpClient(string $key, string $method, string $url, array $request, ?array $response,
         int $duration = 0, string $message = '', string $level = 'info', ?int $time = null, ?string $error = null): array
