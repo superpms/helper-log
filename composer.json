@@ -1,0 +1,15 @@
+{
+    "name": "superpms/helper-log",
+    "description": "Structured HTTP, worker and event logging for superpms",
+    "license": "Apache-2.0",
+    "autoload": {
+        "psr-4": {
+            "pms\\helper\\log\\": "src/pms/helper/log/"
+        }
+    },
+    "require": {
+        "php": ">=8.2",
+        "superpms/helper-tools": "^1.0",
+        "superpms/helper-micro-app": "^1.0"
+    }
+}
