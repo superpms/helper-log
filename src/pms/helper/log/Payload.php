@@ -7,23 +7,14 @@ namespace pms\helper\log;
 use JsonException;
 use JsonSerializable;
 
-/** 清理结构化数据和原始 JSON 报文中的凭据及媒体内容。 */
+/** 省略结构化数据和原始 JSON 报文中的 Base64 媒体内容。 */
 final class Payload
 {
-    private const SECRET = [
-        'authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key',
-        'x-micro-app-key', 'x-micro-app-identity', 'x-token', 'api_key', 'access_token',
-        'refresh_token', 'api-key', 'x-auth-token', 'token', 'password', 'private_key', 'client_secret',
-    ];
-
     /** 保留原始报文的字节表示，只有命中清理规则时重新序列化。 */
     public static function clean(mixed $value, string $field = '', int $depth = 0): mixed
     {
         if ($depth > 100) {
             throw new \InvalidArgumentException('日志嵌套层级过深');
-        }
-        if (in_array($field, self::SECRET, true)) {
-            return '[redacted]';
         }
         if ($value instanceof \BackedEnum) {
             $value = $value->value;
@@ -52,15 +43,6 @@ final class Payload
             || (in_array($field, ['b64_json', 'b64', 'image_base64', 'audio_base64', 'video_base64'], true)
                 && $value !== '' && !str_contains($value, '://'))) {
             return ['_omitted' => 'base64', 'length' => strlen($value)];
-        }
-        if ($field === 'url') {
-            return preg_replace('~([?&](?:api_key|access_token|token|key)=)[^&#]*~i', '$1[redacted]', $value);
-        }
-        if ($field === 'headers') {
-            return preg_replace_callback('/^([^:\r\n]+):[^\r\n]*/m', static function (array $match): string {
-                return in_array(strtolower(trim($match[1])), self::SECRET, true)
-                    ? $match[1] . ': [redacted]' : $match[0];
-            }, $value);
         }
         if (($field === 'body' || $field === '') && preg_match('/^\s*[{\[]/', $value)) {
             try {

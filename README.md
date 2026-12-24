@@ -45,7 +45,7 @@ $log->submit($remote->httpServer(
 
 构建器对日志副本递归处理媒体 Data URI、b64_json、b64、image_base64、audio_base64、video_base64、带媒体 MIME 的 data 和文件载体 files[].content。替换内容为 _omitted 与编码长度 length。原始 JSON body 仅在命中清理规则时重新编码。普通 URL、签名、回调密文按原值保留。
 
-Authorization、Cookie、X-Micro-App-Key 等已知凭据字段替换为 [redacted]。业务方应按用途选择事件内容，避免在自由文本和未知字段传入凭据。直接构造数组会绕过构建器的内容清理。
+信封按提交方提供的原值保留请求头、查询参数、URL、表单、JSON 字段和事件数据，包括 Authorization、Cookie、X-Micro-App-*。内容处理仅针对上述 Base64 媒体。
 
 ## 查询与保留策略
 
