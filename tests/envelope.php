@@ -2,10 +2,16 @@
 
 declare(strict_types=1);
 
+use pms\helper\fetch\Envelope;
+use pms\helper\log\HttpCapture;
 use pms\helper\log\Session;
 
-require __DIR__ . '/../src/pms/helper/log/Session.php';
-require __DIR__ . '/../src/pms/helper/log/Payload.php';
+if (!class_exists(Envelope::class)) {
+    require __DIR__ . '/../vendor/autoload.php';
+}
+require_once __DIR__ . '/../src/pms/helper/log/Session.php';
+require_once __DIR__ . '/../src/pms/helper/log/Payload.php';
+require_once __DIR__ . '/../src/pms/helper/log/HttpCapture.php';
 
 if ((int) ini_get('zend.assertions') !== 1) {
     throw new RuntimeException('请启用 zend.assertions=1');
@@ -68,4 +74,42 @@ foreach ([$out, $in, $event, $worker, $process] as $record) {
     assert($record['trace_id'] === $session->traceId);
     assert(!array_key_exists('log_id', $record) && !array_key_exists('parent_id', $record));
 }
+
+$envelope = Envelope::fromArray([
+    'request' => [
+        'method' => 'GET', 'url' => 'https://example.test/token?tag=a+b&key.id=1', 'timeout' => 3,
+        'query' => ['tag' => ['c', 'd'], 'secret' => 'fixture'],
+        'headers' => ['Accept' => ['application/json']],
+    ],
+    'response' => ['mode' => 'buffer', 'format' => 'raw'],
+]);
+$original = $envelope->toJson();
+$failure = new RuntimeException('connection failed', 0, new LogicException('original error', 17));
+$http = $session->httpFromEnvelope('token', $envelope, null, (int)(microtime(true) * 1000),
+    $failure, redact: ['query' => ['secret']]);
+assert($http['type'] === 'http_client' && $http['level'] === 'error');
+assert($http['payload']['url'] === 'https://example.test/token');
+assert($http['payload']['request'] === [
+    'headers' => ['Accept' => 'application/json'],
+    'query' => ['tag' => ['a b', 'c', 'd'], 'key.id' => '1', 'secret' => '[redacted]'],
+    'body' => null,
+]);
+assert($http['payload']['response'] === null && $http['payload']['error'] === 'connection failed');
+assert($envelope->toJson() === $original);
+$event = $session->failure($failure, ['stage' => 'upload']);
+assert($event['payload']['previous']['message'] === 'original error' && $event['payload']['stage'] === 'upload');
+$headers = [];
+foreach (["HTTP/1.1 100 Continue\r\n", "X-Temp: yes\r\n", "HTTP/2 400\r\n", "X-Test: one\r\n", "X-Test: two\r\n"] as $line) {
+    assert(HttpCapture::appendHeader($headers, $line) === strlen($line));
+}
+assert($headers === ['x-test' => ['one', 'two']]);
+
+$rows = array_fill(0, 501, $event);
+$batches = iterator_to_array(Session::batches($rows, 'example'));
+assert(array_map(static fn($batch) => count($batch['records']), $batches) === [500, 1]);
+assert($batches[1]['records'][0]['gateway'] === 'example' && !isset($rows[0]['gateway']));
+assert(iterator_to_array(Session::batches([], 'example')) === []);
+$raw = '{ "value": 1.00, "nested": {"id": 123456789123456789123} }';
+$copy = $session->event('sample', ['image' => 'data:image/png;base64,AAAA', 'body' => $raw]);
+assert($copy['payload']['body'] === $raw);
 echo "日志信封、平级会话、媒体处理与原文保留测试通过\n";

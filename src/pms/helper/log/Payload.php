@@ -13,6 +13,12 @@ final class Payload
     /** 保留原始报文的字节表示，只有命中清理规则时重新序列化。 */
     public static function clean(mixed $value, string $field = '', int $depth = 0): mixed
     {
+        $changed = false;
+        return self::walk($value, $field, $depth, $changed);
+    }
+
+    private static function walk(mixed $value, string $field, int $depth, bool &$changed): mixed
+    {
         if ($depth > 100) {
             throw new \InvalidArgumentException('日志嵌套层级过深');
         }
@@ -32,7 +38,7 @@ final class Payload
                     || ($name === 'content' && $field === 'files' && ($fields['carrier'] ?? '') === 'file')) {
                     $name = 'b64_json';
                 }
-                $copy[$key] = self::clean($item, $name, $depth + 1);
+                $copy[$key] = self::walk($item, $name, $depth + 1, $changed);
             }
             return is_object($value) ? (object) $copy : $copy;
         }
@@ -42,6 +48,7 @@ final class Payload
         if (preg_match('~^data:(?:image|audio|video|application/octet-stream)[^,]*;base64,~i', $value)
             || (in_array($field, ['b64_json', 'b64', 'image_base64', 'audio_base64', 'video_base64'], true)
                 && $value !== '' && !str_contains($value, '://'))) {
+            $changed = true;
             return ['_omitted' => 'base64', 'length' => strlen($value)];
         }
         if (($field === 'body' || $field === '') && preg_match('/^\s*[{\[]/', $value)) {
@@ -50,8 +57,10 @@ final class Payload
             } catch (JsonException) {
                 return $value;
             }
-            $clean = self::clean($decoded, '', $depth + 1);
-            if (json_encode($clean, JSON_THROW_ON_ERROR) !== json_encode($decoded, JSON_THROW_ON_ERROR)) {
+            $bodyChanged = false;
+            $clean = self::walk($decoded, '', $depth + 1, $bodyChanged);
+            if ($bodyChanged) {
+                $changed = true;
                 return json_encode($clean, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             }
         }

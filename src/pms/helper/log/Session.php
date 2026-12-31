@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace pms\helper\log;
 
 use InvalidArgumentException;
+use pms\helper\fetch\Envelope;
+use pms\helper\fetch\Response;
+use Throwable;
 
 /** 单次业务执行的记录构建器，无全局可变上下文。 */
 final readonly class Session
@@ -17,6 +20,17 @@ final readonly class Session
     ) {
         if (trim($service) === '' || trim($source) === '' || !preg_match('/^[1-9][0-9]{0,18}$/D', $traceId)) {
             throw new InvalidArgumentException('日志来源及会话标识无效');
+        }
+    }
+
+    /** 按接收协议组装一批或多批提交参数。调用方负责选择服务与投递。 */
+    public static function batches(array $records, string $gateway): \Generator
+    {
+        foreach (array_chunk($records, 500) as $batch) {
+            foreach ($batch as $index => $record) {
+                $batch[$index] = ['gateway' => $gateway] + $record;
+            }
+            yield ['records' => $batch];
         }
     }
 
@@ -36,6 +50,44 @@ final readonly class Session
     public function process(string $key, array $data, int $duration = 0, string $message = '', string $level = 'info', ?int $time = null): array
     {
         return $this->record('process', $key, $data, $message, $level, $duration, $time);
+    }
+
+    /** 从实际发送的请求信封和传输结果构建日志。 */
+    public function httpFromEnvelope(string $key, Envelope $envelope, ?Response $response, int $start,
+        ?Throwable $failure = null, array $responseHeaders = [], bool $failed = false,
+        array $redact = [], string|array|null $streamBody = null): array
+    {
+        $status = (int)$response?->getInfo(CURLINFO_HTTP_CODE);
+        $error = $failure?->getMessage() ?? ($response?->getErrno() ? $response->getError() : null);
+        $request = HttpCapture::request($envelope, $response, $redact);
+        $reply = $status ? [
+            'status' => $status,
+            'headers' => $responseHeaders ?: HttpCapture::responseHeaders($response),
+            'body' => HttpCapture::responseBody($streamBody ?? $response->getBody(), $redact),
+        ] : null;
+        $url = $envelope->request['url'];
+        return $this->httpClient($key, $envelope->request['method'], substr($url, 0, strcspn($url, '?#')),
+            $request, $reply, max(0, (int)floor(microtime(true) * 1000) - $start),
+            level: $failed || $error !== null || $status < 200 || $status >= 300 ? 'error' : 'info',
+            time: $start, error: $error);
+    }
+
+    /** 展开异常及其原始原因，供事件、任务和进程记录共用。 */
+    public static function exception(Throwable $error): array
+    {
+        $data = [
+            'exception' => $error::class, 'code' => $error->getCode(), 'message' => $error->getMessage(),
+            'file' => $error->getFile(), 'line' => $error->getLine(), 'trace' => $error->getTraceAsString(),
+        ];
+        if ($error->getPrevious() !== null) {
+            $data['previous'] = self::exception($error->getPrevious());
+        }
+        return $data;
+    }
+
+    public function failure(Throwable $error, array $context = [], string $key = 'failed'): array
+    {
+        return $this->event($key, self::exception($error) + $context, $error->getMessage(), 'error');
     }
 
     /** 构建主动请求，连接失败时 response 可传 null。 */
